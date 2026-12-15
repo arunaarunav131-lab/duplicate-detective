@@ -1,0 +1,42 @@
+{
+  "openapi": "3.0.3",
+  "info": {"title": "Partner API", "version": "2.1"},
+  "paths": {
+    "/v2/availability": {
+      "post": {
+        "operationId": "searchAvailability",
+        "summary": "Search available hotels in a city for a date range",
+        "requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {"city": {"type": "string"}, "checkIn": {"type": "string"}, "checkOut": {"type": "string"}}}}}},
+        "responses": {"200": {"description": "ok", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Property"}}}}}}
+      }
+    },
+    "/v2/properties/{propertyId}": {
+      "get": {
+        "operationId": "getProperty",
+        "summary": "Details and facilities of one property",
+        "parameters": [{"name": "propertyId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {"200": {"description": "ok", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Property"}}}}}
+      }
+    },
+    "/v2/bookings": {
+      "post": {
+        "operationId": "createPartnerBooking",
+        "summary": "Create a booking on behalf of a guest",
+        "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Booking"}}}},
+        "responses": {"201": {"description": "created", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Booking"}}}}}
+      }
+    },
+    "/v2/commissions": {
+      "get": {
+        "operationId": "listCommissions",
+        "summary": "Commission earned by a partner per month",
+        "parameters": [{"name": "partnerId", "in": "query", "schema": {"type": "string"}}, {"name": "month", "in": "query", "schema": {"type": "string"}}],
+        "responses": {"200": {"description": "ok"}}
+      }
+    }
+  },
+  "components": {"schemas": {
+    "Property": {"type": "object", "properties": {"propertyId": {"type": "string"}, "name": {"type": "string"}, "city": {"type": "string"}, "stars": {"type": "integer"}, "facilities": {"type": "array"}}},
+    "Booking": {"type": "object", "properties": {"guestId": {"type": "string"}, "hotelId": {"type": "string"}, "roomType": {"type": "string"}, "checkIn": {"type": "string"}, "checkOut": {"type": "string"}}}
+  }}
+}

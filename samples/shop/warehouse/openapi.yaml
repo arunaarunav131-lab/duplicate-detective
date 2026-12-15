@@ -1,0 +1,45 @@
+openapi: 3.0.3
+info: {title: Warehouse API, version: "1.0"}
+paths:
+  /stock/{sku}:
+    get:
+      operationId: getStockLevel
+      summary: Units in stock for a product, per warehouse
+      parameters:
+        - {name: sku, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Stock"}}}}
+    patch:
+      operationId: adjustStock
+      summary: Correct the stock count after a manual check
+      parameters:
+        - {name: sku, in: path, required: true, schema: {type: string}}
+      requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/Stock"}}}}
+      responses: {"200": {description: ok}}
+  /items/{sku}:
+    get:
+      operationId: getItem
+      summary: Name, description and price of an item
+      parameters:
+        - {name: sku, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Item"}}}}
+  /shipments:
+    post:
+      operationId: createShipment
+      summary: Create a shipment for a packed order
+      requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/Shipment"}}}}
+      responses: {"201": {description: created}}
+  /shipments/{shipmentId}:
+    get:
+      operationId: trackShipment
+      summary: Track a shipment
+      parameters:
+        - {name: shipmentId, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Shipment"}}}}
+components:
+  schemas:
+    Stock: {type: object, properties: {sku: {type: string}, warehouseId: {type: string}, quantity: {type: integer}}}
+    Item: {type: object, properties: {sku: {type: string}, name: {type: string}, description: {type: string}, price: {type: number}}}
+    Shipment: {type: object, properties: {orderId: {type: integer}, carrier: {type: string}, trackingNumber: {type: string}, status: {type: string}}}

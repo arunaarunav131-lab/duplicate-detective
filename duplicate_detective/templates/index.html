@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Duplicate Detective</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header>
+    <h1>Duplicate Detective</h1>
+    <label>Workspace
+      <select id="workspace">{% for name in workspaces %}<option>{{ name }}</option>{% endfor %}</select>
+    </label>
+    <label class="slider">Match threshold <output id="threshold-value"></output>
+      <input id="threshold" type="range" min="0.2" max="0.9" step="0.05">
+    </label>
+  </header>
+
+  <form id="search">
+    <label for="query">About to build an API? Describe it and see what exists already.</label>
+    <div>
+      <input id="query" placeholder="refund a customer's payment" maxlength="500" autocomplete="off">
+      <button>Check</button>
+    </div>
+    <ol id="results" aria-live="polite"></ol>
+  </form>
+
+  <main>
+    <section aria-label="Duplicate groups">
+      <p id="summary" aria-live="polite">Scanning…</p>
+      <div id="groups"></div>
+    </section>
+    <section id="detail" aria-label="Selected group"></section>
+  </main>
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

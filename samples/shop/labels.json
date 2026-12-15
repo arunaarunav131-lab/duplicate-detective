@@ -1,0 +1,12 @@
+[
+  ["order-service GET /api/v1/orders/{orderId}", "support-portal GET /support/order-status/{order_id}"],
+  ["order-service GET /api/v1/orders", "storefront-bff GET /bff/my-orders"],
+  ["order-service POST /api/v1/orders", "storefront-bff POST /bff/checkout"],
+  ["order-service POST /api/v1/orders/{orderId}/cancel", "support-portal DELETE /support/orders/{order_id}"],
+  ["order-service GET /api/v1/orders/{orderId}/invoice", "billing GET /invoices/{order_id}/pdf"],
+  ["customer-service GET /api/v1/customers/{customerId}", "support-portal GET /support/clients/{client_id}"],
+  ["customer-service POST /api/v1/customers/search", "support-portal GET /support/clients"],
+  ["customer-service GET /api/v1/customers/{customerId}/addresses", "storefront-bff GET /bff/account/{customer_id}/address-book"],
+  ["storefront-bff GET /bff/products/{sku}", "warehouse GET /items/{sku}"],
+  ["support-portal POST /support/refunds", "billing POST /payments/refunds"]
+]

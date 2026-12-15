@@ -1,0 +1,11 @@
+[
+  ["booking-core GET /bookings/{bookingId}", "mobile-gateway GET /m/reservations/{reservation_id}"],
+  ["booking-core POST /bookings", "mobile-gateway POST /m/reservations", "partner-api POST /v2/bookings"],
+  ["booking-core DELETE /bookings/{bookingId}", "mobile-gateway DELETE /m/reservations/{reservation_id}"],
+  ["booking-core GET /bookings", "mobile-gateway GET /m/trips"],
+  ["hotel-catalogue GET /hotels", "partner-api POST /v2/availability"],
+  ["hotel-catalogue GET /hotels/{hotelId}", "mobile-gateway GET /m/hotel-info/{hotel_id}", "partner-api GET /v2/properties/{propertyId}"],
+  ["hotel-catalogue POST /hotels/{hotelId}/reviews", "mobile-gateway POST /m/hotel-info/{hotel_id}/feedback"],
+  ["loyalty GET /members/{member_id}/balance", "mobile-gateway GET /m/points/{member_id}"],
+  ["loyalty POST /messages/email", "notifications POST /email"]
+]

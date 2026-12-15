@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "duplicate-detective"
+version = "0.1.0"
+description = "Find API endpoints that do the same job in different repositories"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["flask>=3.0", "faiss-cpu>=1.8", "numpy>=1.26", "scikit-learn>=1.4", "pyyaml>=6.0", "requests>=2.31"]
+
+[project.optional-dependencies]
+minilm = ["fastembed>=0.5"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+dupdetect = "duplicate_detective.cli:main"
+
+[tool.setuptools]
+packages = ["duplicate_detective"]
+
+[tool.setuptools.package-data]
+duplicate_detective = ["templates/*", "static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
