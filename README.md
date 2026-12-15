@@ -64,24 +64,30 @@ and was not used for tuning.
 | MiniLM, text only | 0.91 | 0.61 | 0.50 | 0.77 |
 | MiniLM, all signals | 1.00 | 0.60 | 0.86 | 0.46 |
 
-The drop from shop to travel is the main result. TF-IDF compares wording, so it cannot
-see that a "booking" and a "reservation" are the same thing. MiniLM can, and by itself it
-finds twice as many of the travel duplicates, but it also raises more false alarms.
+The drop from shop to travel is the main result, and much of it comes from the threshold.
+If you ignore the threshold and only rank the pairs, TF-IDF and MiniLM text similarity do
+about equally well on travel (average precision 0.86 and 0.84). TF-IDF scores for real
+duplicates are simply lower in the new domain, so the tuned cut-off misses them. MiniLM
+scores stay level, but unrelated endpoints also score high, so it raises more false alarms.
 
-Adding the path and field signals did not improve F1 on travel. Those two signals still
-compare exact words, so they vote against pairs that MiniLM gets right. Comparing path
-words and field names by meaning is the obvious next experiment, and it needs a third
-labelled set, because the travel results are no longer unseen.
+Other things that came out of it:
+
+- Matching exact path words hurts on travel. Dropping that signal improves the ranking.
+- The rule about what an endpoint does (read, list, create, update, remove) helps most.
+- The synonym list helps on the shop and makes no difference to F1 on travel.
+
+The details are in the [technical report](paper/report.pdf).
 
 The sets are small (10 and 13 duplicate pairs) and made up, so treat the numbers as a
 comparison between methods, not as accuracy on real code.
 
-To reproduce the table:
+To reproduce the numbers:
 
 ```
 python eval/evaluate.py
 pip install -e ".[minilm]"
 python eval/evaluate.py --embedder minilm
+python eval/analysis.py --embedder minilm    # rankings and ablations from the report
 ```
 
 ## Options
