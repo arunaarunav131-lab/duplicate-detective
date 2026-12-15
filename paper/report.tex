@@ -1,0 +1,231 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{microtype,booktabs,amsmath,tikz,pgfplots,caption,enumitem,xurl}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks,allcolors=blue!50!black]{hyperref}
+\pgfplotsset{compat=1.17}
+\usetikzlibrary{arrows.meta,positioning}
+\captionsetup{font=small,labelfont=bf}
+\setlist{itemsep=2pt,topsep=4pt}
+\newcommand{\ep}[1]{\texttt{\small #1}}
+\hypersetup{pdftitle={Which Signals Transfer? Detecting Duplicate REST Endpoints Across Repositories},pdfauthor={Aruna V}}
+\title{Which Signals Transfer?\\Detecting Duplicate REST Endpoints Across Repositories}
+\author{Aruna V}
+\date{Technical report, December 2026}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Teams that work in separate repositories often build the same API endpoint twice under different names. This report describes Duplicate Detective, a tool that extracts endpoints from source code and OpenAPI files, scores pairs using text similarity, path words and field names, and groups likely duplicates. Settings were tuned on one small synthetic system (an online shop) and tested on a second one from another domain (travel booking). With TF-IDF vectors the tuned system reaches an F1 of 1.00 on the shop and 0.50 on travel. With MiniLM sentence embeddings travel F1 is 0.60. A threshold-free analysis shows that much of this drop is not a failure to rank duplicates: on travel, TF-IDF and MiniLM text similarity rank pairs about equally well (average precision 0.86 and 0.84). What fails to transfer is the decision threshold for TF-IDF, whose scores for true duplicates fall from a median of 0.69 to 0.40, while MiniLM scores stay level. Exact matching of path words lowers ranking quality on the new domain, and a simple rule about the kind of operation helps more than any other component. The datasets are small and synthetic, so these are hypotheses to test on real systems rather than general conclusions.
+\end{abstract}
+
+\section{Introduction}
+
+In an organisation with many services, one team may expose \ep{GET /customers/\{id\}} while another exposes \ep{GET /support/clients/\{id\}}. Both return the same customer. Each copy has to be maintained, tested and secured, and a developer who searches for ``client'' will not find ``customer''.
+
+Duplicate Detective looks for such pairs. It supports two tasks: reporting duplicates that already exist, and checking a plain-language description of a planned endpoint against the existing ones. The idea started in a team prototype at an internal company hackathon. The tool described here is a separate implementation that contains no company code or data.
+
+This report asks two questions:
+
+\begin{description}[leftmargin=1.2cm,style=nextline]
+\item[RQ1] How well does a detector tuned on one domain work on another?
+\item[RQ2] Which parts of the detector transfer, and which do not?
+\end{description}
+
+\section{Related work}
+
+\paragraph{Clones in microservices.} Mo et al.~\cite{mo2021} studied eight microservice projects and found code clones both within and across services, along with changes that had to be made to several clones together. Zhao et al.~\cite{zhao2022} collected 2,722 pairs of cross-service clones from 22 open-source projects and classified how they arise. Abdelfattah et al.~\cite{abdelfattah2023} detect semantic clones by comparing the call graph behind each endpoint. Those methods examine the implementation. This work compares only the interface, which needs less analysis and works when just a specification is available, but cannot confirm that two endpoints behave the same way.
+
+\paragraph{Similarity between API specifications.} API-Miner~\cite{moon2024} is the closest system. It takes a draft OpenAPI endpoint and retrieves similar ones using several signals, partly so that developers can notice redundancy. Pesl et al.~\cite{pesl2024} use embeddings of OpenAPI documents to find endpoints for a natural-language task. Both retrieve a ranked list for a query. Duplicate detection also has to decide where in the ranking to stop, and that decision turns out to matter here.
+
+\paragraph{Lexical and dense text similarity.} TF-IDF weighting~\cite{salton1988} compares words. Sentence-BERT~\cite{reimers2019} produces sentence vectors that can be compared by cosine similarity, and MiniLM~\cite{wang2020} is a compact transformer of the kind used for such models. On the BEIR benchmark, Thakur et al.~\cite{thakur2021} found that lexical retrieval was a robust baseline when models were applied to new domains, and that dense models often did worse.
+
+\section{Method}
+
+Figure~\ref{fig:pipeline} shows the pipeline.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[node distance=4mm,every node/.style={font=\small},
+ b/.style={draw,rounded corners=2pt,minimum height=11mm,text width=19.5mm,align=center},>={Stealth[length=2mm]}]
+\node[b](a){Extract\\endpoints};\node[b,right=of a](c){Normalise\\words};\node[b,right=of c](d){Embed\\as vectors};
+\node[b,right=of d](e){Find near\\neighbours};\node[b,right=of e](f){Score\\pairs};\node[b,right=of f](g){Group};
+\foreach \x/\y in {a/c,c/d,d/e,e/f,f/g}\draw[->](\x)--(\y);
+\end{tikzpicture}
+\caption{Processing steps. Scanned code is read but never executed.}
+\label{fig:pipeline}
+\end{figure}
+
+\paragraph{Extraction.} Python files (Flask and FastAPI) are parsed into syntax trees, Java files (Spring) are read with regular expressions, and OpenAPI documents with a YAML parser. Each endpoint is stored with its method, path, handler name, description, and request and response field names.
+
+\paragraph{Normalisation.} Names are split into words, made singular, and stripped of filler words. A list of 30 synonyms merges common API verbs (\emph{fetch}, \emph{retrieve}) and a few business words (\emph{client}, \emph{customer}).
+
+\paragraph{Text similarity.} The words of each endpoint form one short text. It is embedded either with TF-IDF over words and character n-grams of length 3 to 5, or with the pre-trained \ep{all-MiniLM-L6-v2} sentence model. Faiss~\cite{douze2024} returns the 15 nearest neighbours of each endpoint by cosine similarity. Pairs from the same repository are discarded.
+
+\paragraph{Scoring.} Let $t$ be the cosine similarity of the texts, and let $p$ and $f$ be the Jaccard overlap of the path words and field names. The score of a pair is
+\begin{equation}
+s = c\,(w_t\,t + w_p\,p + w_f\,f), \qquad w_t + w_p + w_f = 1.
+\end{equation}
+If an endpoint has no known fields, $w_f$ is set to zero and the other weights are rescaled. Each endpoint is also assigned an intent (read one, list, create, update or remove) from its method, path and name. The factor $c$ is 1 when the intents agree and 0.6 when they differ.
+
+\paragraph{Grouping.} Pairs are visited from the highest score down. Two groups are merged when the average score between their members reaches the threshold, which prevents chains of loosely related endpoints.
+
+\section{Experimental setup}
+
+\paragraph{Data.} Two synthetic systems were written for this study (Table~\ref{tab:data}). Each has six services in a mix of Spring, Flask, FastAPI and OpenAPI, with duplicates that use different names and frameworks, and near-misses such as an order and its invoice. A duplicate pair is two endpoints in different services that serve the same purpose.
+
+\begin{table}[ht]
+\centering\small
+\caption{Datasets. Cross-service pairs are all pairs that could be reported.}
+\label{tab:data}
+\begin{tabular}{lrrrrl}
+\toprule
+System & Services & Endpoints & Cross-service pairs & Duplicate pairs & Use\\
+\midrule
+Shop & 6 & 34 & 480 & 10 & tuning\\
+Travel & 6 & 28 & 322 & 13 & test\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Tuning.} Weights (steps of 0.1) and the threshold (0.20 to 0.80 in steps of 0.05) were chosen by grid search for the best F1 on shop. Ties were resolved by taking a setting near the middle of the tied region. This gave $(w_t,w_p,w_f)=(0.6,0.2,0.2)$ and a threshold of 0.40 for TF-IDF, and $(0.6,0.3,0.1)$ and 0.45 for MiniLM. Single-signal baselines had their thresholds tuned in the same way. The travel system was written after the TF-IDF settings were fixed, and no setting was tuned on it.
+
+\paragraph{Measures.} Precision, recall and F1 are computed over duplicate pairs after grouping. Average precision (AP) ranks all cross-service pairs by score and needs no threshold. A random ranking would have an AP of about 0.02 on shop and 0.04 on travel. Comparing F1 with AP separates two questions: whether duplicates are ranked above other pairs, and whether the threshold falls in the right place.
+
+\section{Results}
+
+\subsection{RQ1: performance on a new domain}
+
+Every configuration does worse on travel (Table~\ref{tab:main}). The tuned TF-IDF system finds 5 of 13 pairs with two false alarms. The tuned MiniLM system finds 6 with one false alarm.
+
+\begin{table}[ht]
+\centering\small
+\caption{Results with settings tuned on shop. ``Best F1'' uses the threshold that is best on travel. It is a diagnostic that looks at the answers, not a result the system achieves.}
+\label{tab:main}
+\begin{tabular}{llrrrrrrr}
+\toprule
+& & \multicolumn{2}{c}{Shop} & \multicolumn{5}{c}{Travel}\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-9}
+Text model & Signals & F1 & AP & Prec. & Rec. & F1 & AP & Best F1\\
+\midrule
+TF-IDF & all & 1.00 & 1.00 & 0.71 & 0.38 & 0.50 & 0.78 & 0.67\\
+TF-IDF & text only & 1.00 & 1.00 & 1.00 & 0.38 & 0.56 & 0.86 & 0.83\\
+MiniLM & all & 1.00 & 1.00 & 0.86 & 0.46 & 0.60 & 0.79 & 0.67\\
+MiniLM & text only & 0.91 & 0.98 & 0.50 & 0.77 & 0.61 & 0.84 & 0.77\\
+\midrule
+None & path only & 0.55 & 0.63 & 0.43 & 0.23 & 0.30 & 0.24 & 0.38\\
+None & fields only & 0.75 & 0.75 & 1.00 & 0.15 & 0.27 & 0.71 & 0.70\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+F1 alone suggests that MiniLM transfers slightly better. AP does not support this: text similarity ranks the travel pairs about equally well with either model, 0.86 for TF-IDF and 0.84 for MiniLM. The difference lies in the scores themselves (Table~\ref{tab:levels}). For TF-IDF, the median similarity of true duplicates falls from 0.69 on shop to 0.40 on travel, below the tuned threshold of 0.45. For MiniLM it hardly moves (0.73 and 0.72), but unrelated pairs also score high, so it makes more false alarms.
+
+\begin{table}[ht]
+\centering\small
+\caption{Text similarity of duplicate pairs and of the highest-scoring non-duplicate, with no path or field signal. The intent factor is applied.}
+\label{tab:levels}
+\begin{tabular}{lrrrrr}
+\toprule
+& & \multicolumn{2}{c}{Duplicates (median)} & \multicolumn{2}{c}{Top non-duplicate}\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Text model & Tuned threshold & Shop & Travel & Shop & Travel\\
+\midrule
+TF-IDF & 0.45 & 0.69 & 0.40 & 0.45 & 0.39\\
+MiniLM & 0.55 & 0.73 & 0.72 & 0.65 & 0.70\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{RQ2: which parts transfer}
+
+Figure~\ref{fig:abl} shows AP on travel when one part of the full system is removed and nothing is re-tuned.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+\begin{axis}[xbar,width=0.72\linewidth,height=6.6cm,xmin=0,xmax=1,bar width=6.5pt,enlarge y limits=0.14,
+ xlabel={Average precision on travel},symbolic y coords={No intent rule,No synonym list,No field signal,No path signal,Full system},
+ ytick=data,tick label style={font=\small},label style={font=\small},axis lines*=left,xmajorgrids,grid style={gray!25},
+ nodes near coords,every node near coord/.append style={font=\footnotesize,/pgf/number format/.cd,fixed,fixed zerofill,precision=2},
+ legend style={font=\small,draw=none,at={(0.5,1.03)},anchor=south,legend columns=2,/tikz/every even column/.append style={column sep=6mm}},area legend,reverse legend]
+\addplot[fill=gray!45,draw=none]coordinates{(0.79,Full system)(0.86,No path signal)(0.77,No field signal)(0.78,No synonym list)(0.44,No intent rule)};
+\addplot[fill=blue!55!black,draw=none]coordinates{(0.78,Full system)(0.85,No path signal)(0.77,No field signal)(0.78,No synonym list)(0.53,No intent rule)};
+\legend{MiniLM,TF-IDF}
+\end{axis}
+\end{tikzpicture}
+\caption{Effect of removing one part of the system.}
+\label{fig:abl}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{The intent rule matters most.} Without it, AP on travel falls from 0.78 to 0.53 with TF-IDF and from 0.79 to 0.44 with MiniLM. Endpoints for the same resource share most of their words, and this rule is what separates reading a booking from cancelling it.
+\item \textbf{Path words hurt on the new domain.} Removing them raises AP to 0.85 and 0.86. On shop they helped to reach a perfect F1, which is why tuning gave them weight.
+\item \textbf{The synonym list does not transfer.} Removing it lowers F1 on shop from 1.00 to 0.82 with both models, but leaves F1 on travel unchanged. Its business words fit the shop.
+\item \textbf{Fields add little here.} Removing them changes AP by 0.02 or less.
+\end{itemize}
+
+\subsection{Error analysis}
+
+Table~\ref{tab:errors} shows typical errors. Most missed pairs describe the same thing in different business terms, so they share no path words. MiniLM gives \ep{bookings} and \ep{reservations} a text similarity of 0.70, but a path overlap of zero pulls the pair to 0.45, at the edge of its threshold. In the other direction, two endpoints under \ep{/bookings} with different purposes have identical path words and similar fields, which outweighs the intent penalty. The points balance pair is missed for another reason: the intent rule wrongly labels one endpoint as a list.
+
+\begin{table}[ht]
+\centering\small
+\caption{Example errors on travel with the full MiniLM system.}
+\label{tab:errors}
+\begin{tabular}{@{}p{6.3cm}rrrrl@{}}
+\toprule
+Pair & Text & Path & Fields & Score & Error\\
+\midrule
+\ep{GET /bookings/\{bookingId\}}\newline \ep{GET /m/reservations/\{reservation\_id\}} & 0.70 & 0.00 & 0.30 & 0.45 & missed\\ \addlinespace[5pt]
+\ep{GET /members/\{member\_id\}/balance}\newline \ep{GET /m/points/\{member\_id\}} & 0.63 & 0.00 & 1.00 & 0.29 & missed\\ \addlinespace[5pt]
+\ep{GET /bookings/\{bookingId\}}\newline \ep{POST /v2/bookings} & 0.75 & 1.00 & 0.71 & 0.49 & false alarm\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion}
+
+A perfect score on the tuning data said little about the new domain. Reporting only F1 would also have led to a different conclusion, that sentence embeddings understand the new vocabulary better. The ranking results suggest a narrower reading: on this data, TF-IDF mainly suffers from a threshold that does not carry over, and MiniLM from unrelated endpoints that score nearly as high as duplicates.
+
+For someone using such a tool, this has a practical consequence. A ranked list for a person to review is safer than a fixed cut-off, unless the cut-off can be set on a few labelled pairs from the same organisation.
+
+\section{Threats to validity}
+
+\begin{itemize}
+\item \textbf{Size.} With 13 duplicate pairs, one pair changes recall by 0.08. Small differences, such as 0.86 against 0.84, should not be read as a ranking of the models. No significance test was attempted.
+\item \textbf{Synthetic data.} The same process produced the tool, both systems and their labels, and the labels were not checked by independent annotators. Real code has less consistent names and poorer descriptions.
+\item \textbf{Exploratory analysis.} The AP, ablation and error analyses were carried out after the travel F1 results were known. They suggest hypotheses, which need a fresh dataset to be tested.
+\item \textbf{Interface only.} Similar interfaces can hide different behaviour, access rules or data sources. A match is a suggestion for review.
+\end{itemize}
+
+\section{Conclusion and future work}
+
+A detector tuned on one small system lost about half of its F1 on another. The ranking held up better than the decision threshold, exact path matching was harmful, and knowing the kind of operation was the most useful single component. The next steps are to compare path words and field names by meaning, to replace the fixed threshold with one that adapts to the score distribution, and to test both on duplicates labelled by several people in open-source microservice systems.
+
+\section*{Reproducibility}
+
+The code, both datasets and their labels are in the repository that contains this report. Tables~\ref{tab:main} and~\ref{tab:levels} and Figure~\ref{fig:abl} come from \ep{eval/evaluate.py} and \ep{eval/analysis.py}, run with \ep{-{}-embedder tfidf} or \ep{-{}-embedder minilm}.
+
+\section*{Use of AI tools}
+
+An AI assistant (Claude, by Anthropic) was used extensively in this project: to write the code, to create the sample systems and their labels, to run the analysis, and to draft this report. The author is responsible for its content.
+
+\bibliographystyle{unsrtnat}
+\begin{thebibliography}{10}\small
+\bibitem{mo2021} R.~Mo, Y.~Zhao, Q.~Feng, and Z.~Li. The existence and co-modifications of code clones within or across microservices. In \emph{Proc.\ ESEM}, 2021. \url{https://doi.org/10.1145/3475716.3475784}
+\bibitem{zhao2022} Y.~Zhao, R.~Mo, Y.~Zhang, S.~Zhang, and P.~Xiong. Exploring and understanding cross-service code clones in microservice projects. In \emph{Proc.\ ICPC}, 2022.
+\bibitem{abdelfattah2023} A.~S. Abdelfattah, A.~Rodriguez, A.~Walker, and T.~Cerny. Detecting semantic clones in microservices using components. \emph{SN Computer Science}, 4:470, 2023. \url{https://doi.org/10.1007/s42979-023-01910-1}
+\bibitem{moon2024} S.~Y. Moon, G.~Kerr, F.~Silavong, and S.~Moran. API-Miner: an API-to-API specification recommendation engine. In \emph{Proc.\ FinanSE}, pages 9--16, 2024. \url{https://doi.org/10.1145/3643665.3648049}
+\bibitem{pesl2024} R.~D. Pesl, J.~G. Mathew, M.~Mecella, and M.~Aiello. Advanced system integration: Analyzing OpenAPI chunking for retrieval-augmented generation. arXiv:2411.19804, 2024.
+\bibitem{salton1988} G.~Salton and C.~Buckley. Term-weighting approaches in automatic text retrieval. \emph{Information Processing \& Management}, 24(5):513--523, 1988.
+\bibitem{reimers2019} N.~Reimers and I.~Gurevych. Sentence-BERT: Sentence embeddings using Siamese BERT-networks. In \emph{Proc.\ EMNLP-IJCNLP}, pages 3982--3992, 2019. \url{https://doi.org/10.18653/v1/D19-1410}
+\bibitem{wang2020} W.~Wang, F.~Wei, L.~Dong, H.~Bao, N.~Yang, and M.~Zhou. MiniLM: Deep self-attention distillation for task-agnostic compression of pre-trained transformers. In \emph{Advances in Neural Information Processing Systems 33}, 2020.
+\bibitem{thakur2021} N.~Thakur, N.~Reimers, A.~R\"uckl\'e, A.~Srivastava, and I.~Gurevych. BEIR: A heterogeneous benchmark for zero-shot evaluation of information retrieval models. In \emph{NeurIPS Datasets and Benchmarks}, 2021. arXiv:2104.08663.
+\bibitem{douze2024} M.~Douze, A.~Guzhva, C.~Deng, J.~Johnson, G.~Szilvasy, P.-E. Mazar\'e, M.~Lomeli, L.~Hosseini, and H.~J\'egou. The Faiss library. arXiv:2401.08281, 2024.
+\end{thebibliography}
+\end{document}
